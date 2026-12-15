@@ -87,3 +87,6 @@ exports.handler = async (event) => {
     return { statusCode: 502, body: JSON.stringify({ error: 'Square sync failed', detail }) };
   }
 };
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);

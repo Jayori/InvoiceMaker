@@ -119,3 +119,6 @@ exports.handler = async (event) => {
     body: JSON.stringify({ deposit_payment_link: depositPaymentLink, deposit_amount: depositAmount }),
   };
 };
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);

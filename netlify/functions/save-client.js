@@ -47,3 +47,6 @@ exports.handler = async (event) => {
   if (result.error) return { statusCode: 502, body: JSON.stringify({ error: result.error.message }) };
   return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result.data) };
 };
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);

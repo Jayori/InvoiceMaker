@@ -237,3 +237,6 @@ function buildEmail({ invoiceNumber, passcode, clientName, clientAddress, client
 </table>
 </body></html>`;
 }
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);

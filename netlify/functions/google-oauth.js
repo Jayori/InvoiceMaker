@@ -19,3 +19,6 @@ exports.handler = async (event) => {
 
   return { statusCode: 302, headers: { Location: authUrl }, body: '' };
 };
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);

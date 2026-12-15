@@ -57,4 +57,19 @@ function stripCodes(record) {
   return rest;
 }
 
-module.exports = { generatePasscode, resolveCoClients, forStorage, recipientsWithCodes, isOnRecord, stripCodes };
+// Manager views only: add each person's access code (primary -> record.passcode, co_clients[i].passcode).
+async function attachCodes(supabase, records) {
+  const emails = new Set();
+  records.forEach((r) => { emails.add(norm(r.client_email)); (r.co_clients || []).forEach((cc) => emails.add(norm(cc.email))); });
+  emails.delete('');
+  if (!emails.size) return records;
+  const { data: rows } = await supabase.from('clients').select('email, passcode').in('email', [...emails]);
+  const codeOf = new Map((rows || []).map((r) => [norm(r.email), r.passcode]));
+  return records.map((r) => ({
+    ...r,
+    passcode: r.passcode || codeOf.get(norm(r.client_email)) || null,
+    co_clients: (r.co_clients || []).map((cc) => ({ ...cc, passcode: codeOf.get(norm(cc.email)) || null })),
+  }));
+}
+
+module.exports = { generatePasscode, resolveCoClients, forStorage, recipientsWithCodes, isOnRecord, stripCodes, attachCodes };

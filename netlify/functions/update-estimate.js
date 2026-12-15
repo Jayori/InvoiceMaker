@@ -175,3 +175,6 @@ function buildEstimateEmail({ estimate, passcode, business, appUrl }) {
 </table>
 </body></html>`;
 }
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);
