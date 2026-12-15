@@ -67,7 +67,7 @@ async function loadInvoice(code, justPaid) {
     } else {
       // Legacy fallback: old per-invoice passcode
       showInvoice(data, justPaid);
-      loadInvoiceHistory(data.client_email, data.id);
+      loadInvoiceHistory(code, data.id);
     }
   } catch {
     if (errEl) { errEl.textContent = 'Something went wrong. Please try again.'; errEl.style.display = ''; }
@@ -621,19 +621,19 @@ function showHistoryFromList(invoices, currentId) {
 }
 
 // Legacy fetch-based history (used for old invoice-level passcode fallback)
-async function loadInvoiceHistory(email, currentId) {
+async function loadInvoiceHistory(code, currentId) {
   const section = document.getElementById('history-section');
   const loading = document.getElementById('history-loading');
-  if (!section || !email) return;
+  if (!section || !code) return;
   section.style.display = '';
 
   try {
     const res = await fetch('/api/get-client-invoices', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ passcode: code }),
     });
-    const invoices = await res.json();
+    const invoices = res.ok ? await res.json() : [];
     showHistoryFromList(invoices, currentId);
   } catch {
     if (loading) loading.textContent = 'Could not load history.';

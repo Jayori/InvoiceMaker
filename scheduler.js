@@ -19,9 +19,9 @@ async function schVerifyPin(e) {
       body: JSON.stringify({ pin }),
     });
     const data = await res.json();
-    if (data.ok) {
+    if (data.ok && data.token) {
       sessionStorage.setItem('mgr_auth', '1');
-      sessionStorage.setItem('mgr_pin', pin);
+      sessionStorage.setItem('mgr_token', data.token);
       initScheduler();
     } else {
       errEl.style.display = '';

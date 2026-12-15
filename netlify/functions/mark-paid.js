@@ -65,3 +65,6 @@ exports.handler = async (event) => {
     return { statusCode: 502, body: JSON.stringify({ error: err.message || 'Unexpected server error' }) };
   }
 };
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);

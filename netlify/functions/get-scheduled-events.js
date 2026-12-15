@@ -44,3 +44,6 @@ exports.handler = async (event) => {
     body: JSON.stringify(events),
   };
 };
+
+// Manager-only: requires the dashboard sign-in token (see auth.js)
+exports.handler = require('./auth').protect(exports.handler);
