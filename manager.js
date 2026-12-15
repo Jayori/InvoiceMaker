@@ -1,3 +1,28 @@
+// ─── Manager sign-in token ───────────────────────────────────────────────────
+// Every call to our API carries the token from the PIN screen. If the server says the
+// sign-in is missing/expired (401), drop it and show the PIN screen again.
+(function () {
+  if (!sessionStorage.getItem('mgr_token')) sessionStorage.removeItem('mgr_auth'); // signed in before tokens existed
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const path = url.replace(location.origin, '');
+    if (!/^\/(api|\.netlify\/functions)\//.test(path) || /verify-pin/.test(path)) return realFetch(input, init);
+    const opts = Object.assign({}, init);
+    const headers = new Headers(opts.headers || (typeof input !== 'string' && input.headers) || {});
+    const token = sessionStorage.getItem('mgr_token');
+    if (token) headers.set('x-manager-token', token);
+    opts.headers = headers;
+    const res = await realFetch(input, opts);
+    if (res.status === 401 && sessionStorage.getItem('mgr_auth') === '1') {
+      sessionStorage.removeItem('mgr_auth');
+      sessionStorage.removeItem('mgr_token');
+      location.reload();
+    }
+    return res;
+  };
+})();
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function buildPhone(ccId, phoneId) {
