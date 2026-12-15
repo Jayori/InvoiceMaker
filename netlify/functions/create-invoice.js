@@ -256,7 +256,7 @@ exports.handler = async (event) => {
     const paymentLinkResult = await square.checkout.paymentLinks.create({
       idempotencyKey: crypto.randomUUID(),
       order: { locationId: process.env.SQUARE_LOCATION_ID, referenceId: invoiceNumber, lineItems },
-      checkoutOptions: { redirectUrl: `${process.env.APP_URL}/client.html?paid=${passcode}` },
+      checkoutOptions: { redirectUrl: `${process.env.APP_URL}/client.html?paid=1` },
     });
     squarePaymentLink = paymentLinkResult.paymentLink.url;
     squareOrderId = paymentLinkResult.paymentLink.orderId;

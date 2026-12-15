@@ -1314,6 +1314,112 @@ let _primaryEstClient = null;
 let _estAddingCoClient = false;
 let _estAddrIdx = 0;
 
+// ─── Extra clients on an estimate ─────────────────────────────────────────────
+// Everyone listed gets their own access code by email, can approve / ask questions /
+// pay the deposit, and sees the same status (one shared estimate record).
+
+let _estCoClients = [];       // new-estimate form: [{ name, email, phone }]
+let _editCoClients = [];      // edit tab (estimates only)
+let _editAddingCoClient = false;
+
+function _coClientBlockHtml(list, adding, primaryEmail, p) {
+  const cards = list.map(function(cc, i) {
+    const ini = (cc.name || cc.email || '?').split(' ').map(function(w){return w[0]||'';}).join('').toUpperCase().slice(0, 2) || '?';
+    return (
+      '<div class="inv-client-card">' +
+        '<div class="cc-avatar" style="background:#d1fae5;color:#065f46;">' + esc(ini) + '</div>' +
+        '<div class="cc-info">' +
+          '<div class="cc-name">' + esc(cc.name || cc.email) + '</div>' +
+          '<div class="cc-sub">' + esc([cc.email, cc.phone].filter(Boolean).join(' \u00b7 ')) + '</div>' +
+        '</div>' +
+        '<button type="button" class="cc-remove" onclick="' + p + 'RemoveCoClient(' + i + ')" title="Remove">&#x2715;</button>' +
+      '</div>'
+    );
+  }).join('');
+
+  if (!adding) {
+    return cards + '<button type="button" class="inv-add-co-btn" onclick="' + p + 'StartAddCoClient()"><span style="font-size:20px;line-height:1;">+</span><span>Add Another Client</span></button>';
+  }
+  const pe = (primaryEmail || '').toLowerCase();
+  const savedOpts = clientsCache
+    .filter(function(sc){ const e = (sc.email || '').toLowerCase(); return e && e !== pe && !list.some(function(cc){ return cc.email === e; }); })
+    .map(function(sc){ return '<option value="' + escAttr(sc.email) + '">' + esc(sc.name) + (sc.email ? ' \u2014 ' + esc(sc.email) : '') + '</option>'; })
+    .join('');
+  return cards + (
+    '<div class="inv-client-input-form">' +
+      '<div style="font-size:12px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:10px;">Add Another Client</div>' +
+      (savedOpts
+        ? '<select onchange="' + p + 'PickSavedCoClient(this.value)" style="width:100%;margin-bottom:10px;">' +
+            '<option value="">— Select saved client —</option>' + savedOpts +
+          '</select>' +
+          '<div class="inv-selector-or">or type below</div>'
+        : '') +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">' +
+        '<input type="text" id="' + p + '-cc-name" placeholder="Name" style="font-size:14px;">' +
+        '<input type="email" id="' + p + '-cc-email" placeholder="Email *" style="font-size:14px;">' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;">' +
+        '<button type="button" onclick="' + p + 'ConfirmCoClient()" class="btn btn-primary" style="flex:1;justify-content:center;font-size:13px;padding:8px;">Confirm</button>' +
+        '<button type="button" onclick="' + p + 'CancelCoClient()" style="background:var(--gray-100);border:none;border-radius:6px;cursor:pointer;padding:8px 14px;font-size:13px;color:var(--gray-700);">Cancel</button>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+// Creates <p>StartAddCoClient / CancelCoClient / PickSavedCoClient / ConfirmCoClient / RemoveCoClient
+function _makeCoClientActions(p, getList, setAdding, rerender, getPrimaryEmail) {
+  function add(name, email) {
+    email = (email || '').trim().toLowerCase();
+    if (!email || email.indexOf('@') < 1) { showToast('A valid email is required.', 'error'); return false; }
+    if (email === (getPrimaryEmail() || '').toLowerCase()) { showToast('That is already the main client.', 'error'); return false; }
+    if (getList().some(function(cc){ return cc.email === email; })) { showToast('That client is already on this estimate.', 'error'); return false; }
+    getList().push({ name: (name || '').trim(), email: email, phone: '' });
+    return true;
+  }
+  window[p + 'StartAddCoClient'] = function() {
+    setAdding(true); rerender();
+    setTimeout(function(){ const el = document.getElementById(p + '-cc-email'); if (el) el.focus(); }, 50);
+  };
+  window[p + 'CancelCoClient'] = function() { setAdding(false); rerender(); };
+  window[p + 'PickSavedCoClient'] = function(email) {
+    if (!email) return;
+    const c = clientsCache.find(function(cl){ return cl.email === email; });
+    if (c && add(c.name, c.email)) { setAdding(false); rerender(); }
+  };
+  window[p + 'ConfirmCoClient'] = function() {
+    const name = (document.getElementById(p + '-cc-name') || {}).value || '';
+    const email = (document.getElementById(p + '-cc-email') || {}).value || '';
+    if (add(name, email)) { setAdding(false); rerender(); }
+  };
+  window[p + 'RemoveCoClient'] = function(i) { getList().splice(i, 1); setAdding(false); rerender(); };
+}
+
+_makeCoClientActions('est',
+  function(){ return _estCoClients; },
+  function(v){ _estAddingCoClient = v; },
+  function(){ renderEstClientSection(); },
+  function(){ return _primaryEstClient ? _primaryEstClient.email : ''; });
+
+function renderEditCoClients() {
+  const wrap = document.getElementById('edit-co-clients-wrap');
+  if (!wrap) return;
+  wrap.innerHTML =
+    '<div style="font-size:13px;font-weight:500;color:var(--gray-700);margin-bottom:6px;">Other clients on this estimate</div>' +
+    _coClientBlockHtml(_editCoClients, _editAddingCoClient, (document.getElementById('edit-client-email') || {}).value, 'editEst');
+}
+
+_makeCoClientActions('editEst',
+  function(){ return _editCoClients; },
+  function(v){ _editAddingCoClient = v; },
+  renderEditCoClients,
+  function(){ return (document.getElementById('edit-client-email') || {}).value || ''; });
+
+// Names/emails only, without the main client (the server also drops duplicates)
+function _coClientsPayload(list, primaryEmail) {
+  const pe = (primaryEmail || '').toLowerCase();
+  return list.filter(function(c){ return c.email && c.email !== pe; }).map(function(c){ return { name: c.name, email: c.email }; });
+}
+
 function renderEstClientSection() {
   const sec = document.getElementById('est-client-section');
   if (!sec) return;
@@ -1414,6 +1520,7 @@ function _buildEstClientCards() {
       '</div>' +
       '<button type="button" class="cc-remove" onclick="estRemovePrimaryClient()" title="Change client">&#x2715;</button>' +
     '</div>' +
+    _coClientBlockHtml(_estCoClients, _estAddingCoClient, c.email, 'est') +
     addrPickerHtml
   );
 }
@@ -1424,6 +1531,8 @@ function estPickSavedClient(email) {
   if (!c) return;
   _primaryEstClient = { name: c.name || '', email: c.email || '', phone: c.phone || '', company: c.company || '', address: c.address || '', city: c.city || '', state: c.state || '', zip: c.zip || '', addresses: c.addresses || [] };
   _estAddrIdx = _getClientAddresses(_primaryEstClient).length > 0 ? 0 : -1;
+  _estCoClients = _estCoClients.filter(function(cc){ return cc.email !== (_primaryEstClient.email || '').toLowerCase(); });
+  _estAddingCoClient = false;
   renderEstClientSection();
 }
 
@@ -1443,6 +1552,8 @@ function estConfirmNewClient() {
     addresses: [],
   };
   _estAddrIdx = -1;
+  _estCoClients = _estCoClients.filter(function(cc){ return cc.email !== _primaryEstClient.email; });
+  _estAddingCoClient = false;
   renderEstClientSection();
 }
 
@@ -1458,6 +1569,8 @@ function estToggleAddr() {
 
 function estRemovePrimaryClient() {
   _primaryEstClient = null;
+  _estCoClients = [];
+  _estAddingCoClient = false;
   _estAddrIdx = 0;
   renderEstClientSection();
 }
@@ -2064,6 +2177,7 @@ async function openEstimateDetail(estimateId) {
       <strong>$${Number(est.total).toFixed(2)}</strong>
       ${completion ? ` &nbsp;·&nbsp; Est. completion: <strong>${completion}</strong>` : ''}
       &nbsp;·&nbsp; ${esc(est.client_email)}
+      ${(est.co_clients || []).length ? `<div style="margin-top:8px;font-size:13px;color:var(--gray-600);">Also on this estimate: ${est.co_clients.map(cc => `<span style="display:inline-block;padding:2px 9px;margin:2px 4px 2px 0;background:#eff6ff;border:1px solid #bfdbfe;border-radius:99px;color:#1e40af;">${esc(cc.name || cc.email)}</span>`).join('')}</div>` : ''}
     `;
 
     renderEstimateChat(est.messages || []);
@@ -2206,6 +2320,7 @@ async function submitConvertToInvoice() {
   const payload = {
     clientName: currentEstimateData.client_name,
     clientEmail: currentEstimateData.client_email,
+    coClients: _coClientsPayload(currentEstimateData.co_clients || [], currentEstimateData.client_email),
     items: invoiceItems,
     taxRate: currentEstimateData.tax_rate || 0,
     notes: `Converted from estimate ${currentEstimateData.estimate_number}`,
@@ -2223,7 +2338,8 @@ async function submitConvertToInvoice() {
     if (!res.ok) throw new Error(`${data.error || 'Failed'}${data.detail ? ': ' + data.detail : ''}`);
 
     const successEl = document.getElementById('convert-success');
-    successEl.textContent = `Invoice ${data.invoice_number} sent to ${currentEstimateData.client_email}! Passcode: ${data.passcode}`;
+    const _ccCount = (currentEstimateData.co_clients || []).length;
+    successEl.textContent = `Invoice ${data.invoice_number} sent to ${currentEstimateData.client_email}${_ccCount ? ` and ${_ccCount} other client${_ccCount === 1 ? '' : 's'}` : ''}! Passcode: ${data.passcode}`;
     successEl.style.display = '';
     showToast('Invoice sent!', 'success');
   } catch (err) {
@@ -2463,6 +2579,7 @@ async function submitEstimate(e) {
     sendSmsNotification: document.getElementById('est-send-sms').checked,
     receiptPhotos,
     depositAmount: parseFloat(document.getElementById('est-deposit').value) || null,
+    coClients: _coClientsPayload(_estCoClients, _primaryEstClient.email),
     ...getEstSchedData(),
   };
 
@@ -2505,6 +2622,8 @@ function resetEstimateForm() {
   const _estNotesEl = document.getElementById('est-notes');
   if (_estNotesEl) _estNotesEl.value = '';
   _primaryEstClient = null;
+  _estCoClients = [];
+  _estAddingCoClient = false;
   _estAddrIdx = 0;
   renderEstClientSection();
   recalcEstimateTotals();
@@ -2583,6 +2702,8 @@ function editInvoice(id) {
   loadEditPhotos(inv.receipt_photos);
   openEditTab();
   if (inv.business_profile_id) document.getElementById('edit-business-select').value = inv.business_profile_id;
+  const _ccWrap = document.getElementById('edit-co-clients-wrap');
+  if (_ccWrap) _ccWrap.style.display = 'none';
 }
 
 function editEstimate(id) {
@@ -2630,6 +2751,11 @@ function editEstimate(id) {
   loadEditPhotos(est.receipt_photos);
   openEditTab();
   if (est.business_profile_id) document.getElementById('edit-business-select').value = est.business_profile_id;
+  _editCoClients = (est.co_clients || []).map(cc => ({ name: cc.name || '', email: (cc.email || '').toLowerCase(), phone: '' }));
+  _editAddingCoClient = false;
+  const _ccWrap = document.getElementById('edit-co-clients-wrap');
+  if (_ccWrap) _ccWrap.style.display = '';
+  renderEditCoClients();
 }
 
 async function submitEdit(e) {
@@ -2683,6 +2809,7 @@ async function submitEdit(e) {
         items, taxRate, notes, resendEmail, resendSms, businessProfileId,
         receiptPhotos: [..._editPhotos, ..._editNewPhotos],
         depositAmount: parseFloat(document.getElementById('edit-est-deposit').value) || null,
+        coClients: _coClientsPayload(_editCoClients, clientEmail),
       };
     }
 

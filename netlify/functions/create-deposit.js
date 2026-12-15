@@ -2,6 +2,7 @@ const { SquareClient, SquareEnvironment } = require('square');
 const { Resend } = require('resend');
 const { createClient } = require('@supabase/supabase-js');
 const crypto = require('crypto');
+const { recipientsWithCodes } = require('./co-clients');
 
 const square = new SquareClient({
   token: process.env.SQUARE_ACCESS_TOKEN,
@@ -31,11 +32,6 @@ exports.handler = async (event) => {
 
   if (estError || !estimate) return { statusCode: 404, body: JSON.stringify({ error: 'Estimate not found' }) };
 
-  // Get client passcode for redirect
-  const { data: client } = await supabase
-    .from('clients').select('passcode').eq('email', estimate.client_email).maybeSingle();
-
-  const passcode = client?.passcode || '';
   const appUrl = process.env.APP_URL || '';
   const { data: business = {} } = await supabase.from('business_profile').select('*').eq('id', 1).single();
 
@@ -53,7 +49,7 @@ exports.handler = async (event) => {
           basePriceMoney: { amount: BigInt(Math.round(depositAmount * 100)), currency: 'USD' },
         }],
       },
-      checkoutOptions: { redirectUrl: `${appUrl}/client.html?paid=${passcode}` },
+      checkoutOptions: { redirectUrl: `${appUrl}/client.html?paid=1` }, // no access code in the URL: any client on the estimate may pay
     });
     depositPaymentLink = result.paymentLink.url;
     depositOrderId = result.paymentLink.orderId;
@@ -76,12 +72,16 @@ exports.handler = async (event) => {
 
   if (updateError) return { statusCode: 502, body: JSON.stringify({ error: updateError.message }) };
 
-  // Email the client
-  try {
+  // Email every client on the estimate (primary + co-clients); whoever pays first covers it for all
+  const recipients = await recipientsWithCodes(supabase, estimate);
+  const sharedNote = recipients.length > 1
+    ? `<p style="font-size:13px;color:#6b7280;line-height:1.6;margin:0 0 24px;">This request was also sent to ${recipients.length - 1} other ${recipients.length - 1 === 1 ? 'person' : 'people'} on this estimate. Only one deposit is needed &mdash; once anyone pays it, it shows as paid for everyone.</p>`
+    : '';
+  for (const person of recipients) try {
     const bizName = business?.name || 'Us';
     await resend.emails.send({
       from: process.env.FROM_EMAIL,
-      to: estimate.client_email,
+      to: person.email,
       subject: `Deposit Request from ${bizName} — $${Number(depositAmount).toFixed(2)}`,
       html: `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -94,8 +94,9 @@ exports.handler = async (event) => {
     <p style="margin:4px 0 0;color:#bfdbfe;font-size:14px;">Deposit Request for Estimate ${escHtml(estimate.estimate_number)}</p>
   </td></tr>
   <tr><td style="padding:32px 40px;">
-    <p style="font-size:15px;color:#374151;margin:0 0 16px;">Hi ${escHtml(estimate.client_name)},</p>
+    <p style="font-size:15px;color:#374151;margin:0 0 16px;">Hi ${escHtml(person.name || estimate.client_name)},</p>
     <p style="font-size:14px;color:#374151;line-height:1.6;margin:0 0 24px;">A deposit has been requested to begin work on your project. Please click the button below to pay securely through Square.</p>
+    ${sharedNote}
     <table width="100%" cellpadding="0" cellspacing="0" style="background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;margin:0 0 24px;">
       <tr><td style="padding:24px;text-align:center;">
         <p style="margin:0 0 6px;color:#1e40af;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">Deposit Amount</p>
