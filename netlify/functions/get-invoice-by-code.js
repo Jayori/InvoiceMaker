@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+const { stripCodes } = require('./co-clients');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method Not Allowed' };
@@ -16,11 +17,15 @@ exports.handler = async (event) => {
     .maybeSingle();
 
   if (client) {
-    const [invoicesResult, estimatesResult, coClientInvoicesResult] = await Promise.all([
+    const asCoClient = JSON.stringify([{ email: client.email.toLowerCase() }]);
+    const [invoicesResult, estimatesResult, coClientInvoicesResult, coClientEstimatesResult] = await Promise.all([
       supabase.from('invoices').select('*').eq('client_email', client.email).order('created_at', { ascending: false }),
       supabase.from('estimates').select('*').eq('client_email', client.email).order('created_at', { ascending: false }),
-      supabase.from('invoices').select('*').filter('co_clients', 'cs', JSON.stringify([{ email: client.email }])).order('created_at', { ascending: false }),
+      supabase.from('invoices').select('*').filter('co_clients', 'cs', asCoClient).order('created_at', { ascending: false }),
+      supabase.from('estimates').select('*').filter('co_clients', 'cs', asCoClient).order('created_at', { ascending: false }),
     ]);
+    // Before the estimates migration runs, the co_clients column doesn't exist; just skip shared estimates.
+    if (coClientEstimatesResult.error) console.error('Co-client estimates lookup failed:', coClientEstimatesResult.error.message);
 
     // Merge primary + co-client invoices, deduplicated, sorted newest first
     const primaryIds = new Set((invoicesResult.data || []).map(i => i.id));
@@ -29,7 +34,12 @@ exports.handler = async (event) => {
       ...(coClientInvoicesResult.data || []).filter(i => !primaryIds.has(i.id)),
     ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-    const estimates = estimatesResult.data || [];
+    // Merge primary + co-client estimates the same way
+    const primaryEstIds = new Set((estimatesResult.data || []).map(e => e.id));
+    const estimates = [
+      ...(estimatesResult.data || []),
+      ...(coClientEstimatesResult.data || []).filter(e => !primaryEstIds.has(e.id)),
+    ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     let estimatesWithMessages = estimates;
     if (estimates.length > 0) {
       const { data: allMessages } = await supabase
@@ -46,7 +56,8 @@ exports.handler = async (event) => {
     return {
       statusCode: 200,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: 'profile', client, invoices: allInvoices, estimates: estimatesWithMessages }),
+      // Access codes are stripped so a co-client can't see (and log in with) anyone else's code
+      body: JSON.stringify({ mode: 'profile', client, invoices: allInvoices.map(stripCodes), estimates: estimatesWithMessages.map(stripCodes) }),
     };
   }
 

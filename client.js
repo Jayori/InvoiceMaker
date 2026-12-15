@@ -13,12 +13,27 @@ if (input) {
   input.addEventListener('input', () => { input.value = input.value.toUpperCase(); });
 }
 
-// Check if redirected back after payment (?paid=PASSCODE)
+// Remember who is signed in on this device, so after paying through Square
+// (which opens in a new tab) the payer comes back to *their own* dashboard.
+const CODE_KEY = 'imp_code';
+function savedCode() { try { return localStorage.getItem(CODE_KEY) || ''; } catch { return ''; } }
+function clientSignOut() { try { localStorage.removeItem(CODE_KEY); } catch {} location.href = 'client.html'; }
+
+// Check if redirected back after payment (?paid=1, or legacy ?paid=PASSCODE)
 const params = new URLSearchParams(window.location.search);
-const paidCode = params.get('paid');
-if (paidCode) {
+const paidParam = params.get('paid');
+if (paidParam) {
   window.history.replaceState({}, '', 'client.html');
-  loadInvoice(paidCode, true);
+  const code = savedCode() || (paidParam !== '1' ? paidParam : '');
+  if (code) {
+    loadInvoice(code, true);
+  } else {
+    const note = document.createElement('div');
+    note.className = 'client-paid-note';
+    note.style.cssText = 'margin:0 0 14px;padding:12px 14px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:14px;';
+    note.textContent = 'Payment received — thank you! Enter your access code to see the updated status.';
+    document.querySelector('#passcode-view .client-sub')?.after(note);
+  }
 }
 
 async function lookupInvoice(e) {
@@ -67,6 +82,8 @@ let clientPasscode = '';
 
 function showProfile(client, invoices, estimates, justPaid, passcode) {
   clientPasscode = passcode || '';
+  try { if (clientPasscode) localStorage.setItem(CODE_KEY, clientPasscode); } catch {}
+  window._clientEmail = (client.email || '').toLowerCase();
   document.getElementById('passcode-view').style.display = 'none';
   document.getElementById('invoice-view').style.display = 'none';
 
@@ -237,7 +254,7 @@ function buildEstimateDetailHtml(est) {
       <div class="est-chat-title">Messages</div>
       ${messages.map(m => `
         <div class="chat-bubble ${m.sender === 'client' ? 'chat-bubble-client' : 'chat-bubble-manager'}">
-          <div class="chat-bubble-meta">${m.sender === 'client' ? 'You' : 'Business'} &middot; ${new Date(m.created_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })}</div>
+          <div class="chat-bubble-meta">${m.sender === 'client' ? (est.co_clients?.length ? 'Client' : 'You') : 'Business'} &middot; ${new Date(m.created_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })}</div>
           <div class="chat-bubble-text">${esc(m.message)}</div>
         </div>`).join('')}
     </div>` : '';
@@ -276,7 +293,16 @@ function buildEstimateDetailHtml(est) {
     }
   }
 
+  const everyone = [{ name: est.client_name, email: est.client_email }, ...(est.co_clients || [])];
+  const others = everyone.filter(p => (p.email || '').toLowerCase() !== window._clientEmail);
+  const sharedHtml = est.co_clients?.length ? `
+    <div class="est-shared-with" style="margin:0 0 12px;padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#475569;">
+      <strong>Shared with:</strong> ${others.map(p => esc(p.name || p.email)).join(', ')}
+      <div style="font-size:12px;color:#64748b;margin-top:3px;">Any of you can approve or pay. Payments by anyone show here for everyone.</div>
+    </div>` : '';
+
   return `
+    ${sharedHtml}
     <div class="est-items">${itemRows}</div>
     ${est.tax_rate > 0 ? `
       <div class="est-subtotal-row"><span>Subtotal</span><span>$${Number(est.subtotal).toFixed(2)}</span></div>
@@ -660,7 +686,7 @@ function renderEstimates(estimates) {
         <div class="est-chat-title">Messages</div>
         ${messages.map(m => `
           <div class="chat-bubble ${m.sender === 'client' ? 'chat-bubble-client' : 'chat-bubble-manager'}">
-            <div class="chat-bubble-meta">${m.sender === 'client' ? 'You' : 'Business'} · ${new Date(m.created_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })}</div>
+            <div class="chat-bubble-meta">${m.sender === 'client' ? (est.co_clients?.length ? 'Client' : 'You') : 'Business'} · ${new Date(m.created_at).toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })}</div>
             <div class="chat-bubble-text">${esc(m.message)}</div>
           </div>`).join('')}
       </div>` : '';

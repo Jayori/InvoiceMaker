@@ -2,6 +2,7 @@ const { Resend } = require('resend');
 const { createClient } = require('@supabase/supabase-js');
 const { sendSms } = require('./send-sms');
 const { getSmsTemplate, renderTemplate } = require('./sms-templates');
+const { resolveCoClients, forStorage, recipientsWithCodes } = require('./co-clients');
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -16,7 +17,7 @@ exports.handler = async (event) => {
   let body;
   try { body = JSON.parse(event.body); } catch { return { statusCode: 400, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
 
-  const { estimateId, clientName, clientEmail, clientPhone, clientCompany, clientAddress, clientCity, clientState, clientZip, items, taxRate = 0, notes, receiptPhotos, resendEmail, resendSms, businessProfileId, depositAmount } = body;
+  const { estimateId, clientName, clientEmail, clientPhone, clientCompany, clientAddress, clientCity, clientState, clientZip, items, taxRate = 0, notes, receiptPhotos, resendEmail, resendSms, businessProfileId, depositAmount, coClients } = body;
   if (!estimateId || !clientName || !clientEmail || !items?.length) {
     return { statusCode: 400, body: JSON.stringify({ error: 'estimateId, clientName, clientEmail, and items required' }) };
   }
@@ -53,6 +54,11 @@ exports.handler = async (event) => {
   if (receiptPhotos !== undefined) update.receipt_photos = receiptPhotos?.length ? receiptPhotos : null;
   if (businessProfileId !== undefined) update.business_profile_id = businessProfileId || null;
   if (depositAmount !== undefined) update.deposit_amount = depositAmount || null;
+  // coClients omitted = leave as is; [] = remove all co-clients
+  // ('co_clients' in existing) = the column exists; skip an empty write if it doesn't yet
+  if (Array.isArray(coClients) && (coClients.length || 'co_clients' in existing)) {
+    update.co_clients = forStorage(await resolveCoClients(supabase, coClients, normalizedEmail));
+  }
 
   const { data: estimate, error: dbError } = await supabase.from('estimates').update(update).eq('id', estimateId).select().single();
   if (dbError) return { statusCode: 502, body: JSON.stringify({ error: dbError.message }) };
@@ -68,16 +74,17 @@ exports.handler = async (event) => {
       const { data } = await supabase.from('business_profile').select('*').eq('id', 1).single();
       if (data) business = data;
     }
-    const { data: clientRow } = await supabase.from('clients').select('passcode').eq('email', normalizedEmail).maybeSingle();
-    const passcode = clientRow?.passcode || '';
+    const recipients = await recipientsWithCodes(supabase, estimate);
+    const passcode = recipients[0]?.passcode || '';
     const appUrl = process.env.APP_URL || '';
 
-    try {
+    // Each person on the estimate gets the update with their own access code
+    for (const person of recipients) try {
       await resend.emails.send({
         from: process.env.FROM_EMAIL,
-        to: normalizedEmail,
+        to: person.email,
         subject: `Updated Estimate from ${business?.name || 'Us'} — $${total.toFixed(2)}`,
-        html: buildEstimateEmail({ estimate, passcode, business: business || {}, appUrl }),
+        html: buildEstimateEmail({ estimate, passcode: person.passcode || '', business: business || {}, appUrl }),
       });
     } catch (err) { console.error('Resend error:', err); }
 
@@ -129,7 +136,7 @@ function buildEstimateEmail({ estimate, passcode, business, appUrl }) {
   <tr><td style="padding:28px 40px 0;">
     <table width="100%" cellpadding="0" cellspacing="0"><tr>
       <td style="vertical-align:top;width:50%;"><p style="margin:0 0 6px;color:#6b7280;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;">From</p><div style="font-size:13px;color:#374151;line-height:1.6;">${businessBlock}</div></td>
-      <td style="vertical-align:top;width:50%;text-align:right;"><p style="margin:0 0 6px;color:#6b7280;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;">Prepared For</p><p style="margin:0;font-size:15px;font-weight:600;color:#111827;">${escHtml(estimate.client_name)}</p></td>
+      <td style="vertical-align:top;width:50%;text-align:right;"><p style="margin:0 0 6px;color:#6b7280;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;">Prepared For</p><p style="margin:0;font-size:15px;font-weight:600;color:#111827;">${[estimate.client_name, ...(estimate.co_clients || []).map(c => c.name || c.email)].map(escHtml).join('<br>')}</p></td>
     </tr></table>
   </td></tr>
   <tr><td style="padding:24px 40px 0;">

@@ -2,6 +2,7 @@ const { Resend } = require('resend');
 const { createClient } = require('@supabase/supabase-js');
 const { sendSms } = require('./send-sms');
 const { getSmsTemplate, renderTemplate } = require('./sms-templates');
+const { resolveCoClients, forStorage } = require('./co-clients');
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -25,7 +26,7 @@ exports.handler = async (event) => {
   let body;
   try { body = JSON.parse(event.body); } catch { return { statusCode: 400, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
 
-  const { clientName, clientEmail, clientPhone, clientCompany, clientAddress, clientCity, clientState, clientZip, items, taxRate = 0, notes, sendEmail = true, sendSmsNotification, receiptPhotos, businessProfileId, depositAmount, schedulingMode, scheduledAt, scheduledDuration } = body;
+  const { clientName, clientEmail, clientPhone, clientCompany, clientAddress, clientCity, clientState, clientZip, items, taxRate = 0, notes, sendEmail = true, sendSmsNotification, receiptPhotos, businessProfileId, depositAmount, schedulingMode, scheduledAt, scheduledDuration, coClients } = body;
   if (!clientName || !clientEmail || !items?.length) {
     return { statusCode: 400, body: JSON.stringify({ error: 'clientName, clientEmail, and items required' }) };
   }
@@ -57,6 +58,9 @@ exports.handler = async (event) => {
     }
   }
 
+  // Co-clients: each gets their own permanent access code and full access to this estimate
+  const resolvedCoClients = await resolveCoClients(supabase, coClients, normalizedEmail);
+
   const { data: estimate, error } = await supabase
     .from('estimates')
     .insert({
@@ -82,6 +86,7 @@ exports.handler = async (event) => {
       scheduling_mode: schedulingMode || null,
       scheduled_at: scheduledAt || null,
       scheduled_duration: scheduledDuration || null,
+      ...(resolvedCoClients.length ? { co_clients: forStorage(resolvedCoClients) } : {}),
     })
     .select().single();
 
@@ -107,6 +112,18 @@ exports.handler = async (event) => {
         html: buildEstimateEmail({ estimate, passcode, business: business || {}, appUrl }),
       });
     } catch (err) { console.error('Resend error:', err); }
+
+    // Co-clients get the same estimate, each with their own access code
+    for (const cc of resolvedCoClients) {
+      try {
+        await resend.emails.send({
+          from: process.env.FROM_EMAIL,
+          to: cc.email,
+          subject: `Estimate from ${business?.name || 'Us'} — $${total.toFixed(2)}`,
+          html: buildEstimateEmail({ estimate, passcode: cc.passcode, business: business || {}, appUrl }),
+        });
+      } catch (err) { console.error('Resend error (co-client):', err); }
+    }
   }
 
   // Send SMS if requested and phone provided
@@ -173,7 +190,7 @@ function buildEstimateEmail({ estimate, passcode, business, appUrl }) {
       </td>
       <td style="vertical-align:top;width:50%;text-align:right;">
         <p style="margin:0 0 6px;color:#6b7280;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;">Prepared For</p>
-        <p style="margin:0;font-size:15px;font-weight:600;color:#111827;">${escHtml(estimate.client_name)}</p>
+        <p style="margin:0;font-size:15px;font-weight:600;color:#111827;">${[estimate.client_name, ...(estimate.co_clients || []).map(cc => cc.name || cc.email)].map(escHtml).join('<br>')}</p>
       </td>
     </tr></table>
   </td></tr>
