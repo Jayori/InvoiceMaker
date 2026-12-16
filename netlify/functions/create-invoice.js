@@ -1,5 +1,5 @@
 const { SquareClient, SquareEnvironment } = require('square');
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const crypto = require('crypto');
 const { sendSms } = require('./send-sms');
@@ -10,7 +10,6 @@ const square = new SquareClient({
   token: process.env.SQUARE_ACCESS_TOKEN,
   environment: process.env.SQUARE_ENVIRONMENT === 'production' ? SquareEnvironment.Production : SquareEnvironment.Sandbox,
 });
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function generateInvoiceNumber() {
@@ -312,8 +311,8 @@ exports.handler = async (event) => {
   // Send email if requested
   if (sendEmail) {
     try {
-      await resend.emails.send({
-        from: process.env.FROM_EMAIL,
+      await sendMail({
+        business,
         to: clientEmail,
         subject: `Invoice from ${business?.name || 'Us'} — $${total.toFixed(2)} due`,
         html: buildEmail({ invoiceNumber, passcode, clientName, clientAddress, clientCity, clientState, clientZip, business: business || {}, items, subtotal, taxRate, taxAmount, total, dueDate, notes, paymentLink: squarePaymentLink }),
@@ -325,8 +324,8 @@ exports.handler = async (event) => {
   if (sendEmail && resolvedCoClients.length) {
     for (const cc of resolvedCoClients) {
       try {
-        await resend.emails.send({
-          from: process.env.FROM_EMAIL,
+        await sendMail({
+          business,
           to: cc.email,
           subject: `Invoice from ${business?.name || 'Us'} — $${total.toFixed(2)} due`,
           html: buildEmail({ invoiceNumber, passcode: cc.passcode, clientName: cc.name || cc.email, clientAddress, clientCity, clientState, clientZip, business: business || {}, items, subtotal, taxRate, taxAmount, total, dueDate, notes, paymentLink: squarePaymentLink }),

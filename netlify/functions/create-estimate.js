@@ -1,10 +1,9 @@
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const { sendSms } = require('./send-sms');
 const { getSmsTemplate, renderTemplate } = require('./sms-templates');
 const { resolveCoClients, forStorage } = require('./co-clients');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function generateEstimateNumber() {
@@ -105,8 +104,8 @@ exports.handler = async (event) => {
 
   if (sendEmail) {
     try {
-      await resend.emails.send({
-        from: process.env.FROM_EMAIL,
+      await sendMail({
+        business,
         to: clientEmail,
         subject: `Estimate from ${business?.name || 'Us'} — $${total.toFixed(2)}`,
         html: buildEstimateEmail({ estimate, passcode, business: business || {}, appUrl }),
@@ -116,8 +115,8 @@ exports.handler = async (event) => {
     // Co-clients get the same estimate, each with their own access code
     for (const cc of resolvedCoClients) {
       try {
-        await resend.emails.send({
-          from: process.env.FROM_EMAIL,
+        await sendMail({
+          business,
           to: cc.email,
           subject: `Estimate from ${business?.name || 'Us'} — $${total.toFixed(2)}`,
           html: buildEstimateEmail({ estimate, passcode: cc.passcode, business: business || {}, appUrl }),

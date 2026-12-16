@@ -1,5 +1,5 @@
 const { SquareClient, SquareEnvironment } = require('square');
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const crypto = require('crypto');
 const { recipientsWithCodes } = require('./co-clients');
@@ -8,7 +8,6 @@ const square = new SquareClient({
   token: process.env.SQUARE_ACCESS_TOKEN,
   environment: process.env.SQUARE_ENVIRONMENT === 'production' ? SquareEnvironment.Production : SquareEnvironment.Sandbox,
 });
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function escHtml(str) {
@@ -79,8 +78,8 @@ exports.handler = async (event) => {
     : '';
   for (const person of recipients) try {
     const bizName = business?.name || 'Us';
-    await resend.emails.send({
-      from: process.env.FROM_EMAIL,
+    await sendMail({
+      business,
       to: person.email,
       subject: `Deposit Request from ${bizName} — $${Number(depositAmount).toFixed(2)}`,
       html: `<!DOCTYPE html>

@@ -4,6 +4,7 @@
 // The signing key is derived from MANAGER_PIN + a server secret, so changing the PIN
 // signs everyone out. No new environment variable is needed (MANAGER_TOKEN_SECRET is optional).
 const crypto = require('crypto');
+const { trackEmailFailures } = require('./mailer');
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -61,7 +62,12 @@ function protect(handler) {
         body: JSON.stringify({ error: 'Please sign in again.', signIn: true }),
       };
     }
-    return handler(event, context);
+    // Tell the dashboard about any email that didn't go out (shown as a banner there)
+    const { result, failed } = await trackEmailFailures(() => handler(event, context));
+    if (failed.length && result && typeof result === 'object') {
+      result.headers = { ...(result.headers || {}), 'X-Email-Failed': encodeURIComponent(failed.join(', ')) };
+    }
+    return result;
   };
 }
 
