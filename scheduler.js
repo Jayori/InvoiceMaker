@@ -4,6 +4,31 @@
 (function () {
   if (!sessionStorage.getItem('mgr_token')) sessionStorage.removeItem('mgr_auth'); // signed in before tokens existed
   const realFetch = window.fetch.bind(window);
+  // If the server says an email didn't go out, show a banner that stays until closed
+  function showEmailFailed(list) {
+    const show = () => {
+      let el = document.getElementById('email-failed-banner');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'email-failed-banner';
+        el.setAttribute('role', 'alert');
+        el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:10000;width:max-content;max-width:min(560px,92vw);background:#fef2f2;color:#991b1b;border:1px solid #fca5a5;border-radius:8px;padding:12px 40px 12px 16px;font:14px/1.45 Arial,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15);';
+        const msg = document.createElement('div');
+        msg.className = 'email-failed-msg';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '×';
+        close.setAttribute('aria-label', 'Close');
+        close.style.cssText = 'position:absolute;top:4px;right:8px;border:0;background:none;font-size:22px;line-height:1;color:#991b1b;cursor:pointer;';
+        close.onclick = () => el.remove();
+        el.append(msg, close);
+        document.body.appendChild(el);
+      }
+      el.querySelector('.email-failed-msg').textContent =
+        'Email was NOT sent to: ' + list + '. Everything else was saved. Check the address, then send it again.';
+    };
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  }
   window.fetch = async function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     const path = url.replace(location.origin, '');
@@ -14,6 +39,8 @@
     if (token) headers.set('x-manager-token', token);
     opts.headers = headers;
     const res = await realFetch(input, opts);
+    const emailFailed = res.headers && res.headers.get('x-email-failed');
+    if (emailFailed) showEmailFailed(decodeURIComponent(emailFailed));
     if (res.status === 401 && sessionStorage.getItem('mgr_auth') === '1') {
       sessionStorage.removeItem('mgr_auth');
       sessionStorage.removeItem('mgr_token');

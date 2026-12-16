@@ -1,9 +1,8 @@
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const { sendSms } = require('./send-sms');
 const { getSmsTemplate, renderTemplate } = require('./sms-templates');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function escHtml(str) {
@@ -92,8 +91,8 @@ exports.handler = async (event) => {
 
       if (settings.h24_email && evt.client_email) {
         try {
-          await resend.emails.send({
-            from: process.env.FROM_EMAIL,
+          await sendMail({
+            business,
             to: evt.client_email,
             subject: `Reminder: Your appointment with ${bizName} is tomorrow`,
             html: buildReminderEmail({
@@ -135,8 +134,8 @@ exports.handler = async (event) => {
 
       if (settings.h48_email && evt.client_email) {
         try {
-          await resend.emails.send({
-            from: process.env.FROM_EMAIL,
+          await sendMail({
+            business,
             to: evt.client_email,
             subject: `Reminder: Your appointment with ${bizName} is in 2 days`,
             html: buildReminderEmail({

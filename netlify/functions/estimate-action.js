@@ -1,11 +1,10 @@
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const { SquareClient, SquareEnvironment } = require('square');
 const crypto = require('crypto');
 const { createCalendarEvent } = require('./gcal-client');
 const { isOnRecord } = require('./co-clients');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 const square = new SquareClient({
   token: process.env.SQUARE_ACCESS_TOKEN,
@@ -106,8 +105,9 @@ exports.handler = async (event) => {
     if (business?.email) {
       const word = action === 'approve' ? 'APPROVED ✓' : 'DECLINED';
       try {
-        await resend.emails.send({
-          from: process.env.FROM_EMAIL,
+        await sendMail({
+          fromName: 'InvoiceMePro',
+          replyTo: client.email,
           to: business.email,
           subject: `Estimate ${word} — ${estimate.estimate_number} (${actorName})`,
           html: `<p style="font-family:Arial,sans-serif;font-size:15px;color:#374151;">
@@ -137,8 +137,9 @@ exports.handler = async (event) => {
 
     if (business?.email) {
       try {
-        await resend.emails.send({
-          from: process.env.FROM_EMAIL,
+        await sendMail({
+          fromName: 'InvoiceMePro',
+          replyTo: client.email,
           to: business.email,
           subject: `Question about estimate ${estimate.estimate_number} — ${actorName}`,
           html: `<p style="font-family:Arial,sans-serif;font-size:15px;color:#374151;">

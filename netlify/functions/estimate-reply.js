@@ -1,8 +1,7 @@
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const { recipientsWithCodes } = require('./co-clients');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function escHtml(str) {
@@ -30,14 +29,14 @@ exports.handler = async (event) => {
 
   if (error) return { statusCode: 502, body: JSON.stringify({ error: error.message }) };
 
-  const { data: business } = await supabase.from('business_profile').select('name').eq('id', 1).single();
+  const { data: business } = await supabase.from('business_profile').select('name, email').eq('id', 1).single();
   const appUrl = process.env.APP_URL || '';
 
   // Everyone on the estimate sees the same conversation, so notify them all
   const recipients = await recipientsWithCodes(supabase, estimate);
   for (const person of recipients) try {
-    await resend.emails.send({
-      from: process.env.FROM_EMAIL,
+    await sendMail({
+      business,
       to: person.email,
       subject: `New reply on estimate ${estimate.estimate_number}`,
       html: `<p style="font-family:Arial,sans-serif;font-size:15px;color:#374151;">

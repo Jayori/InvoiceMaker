@@ -1,10 +1,9 @@
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const { sendSms } = require('./send-sms');
 const { getSmsTemplate, renderTemplate } = require('./sms-templates');
 const { resolveCoClients, forStorage, recipientsWithCodes } = require('./co-clients');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function escHtml(str) {
@@ -80,8 +79,8 @@ exports.handler = async (event) => {
 
     // Each person on the estimate gets the update with their own access code
     for (const person of recipients) try {
-      await resend.emails.send({
-        from: process.env.FROM_EMAIL,
+      await sendMail({
+        business,
         to: person.email,
         subject: `Updated Estimate from ${business?.name || 'Us'} — $${total.toFixed(2)}`,
         html: buildEstimateEmail({ estimate, passcode: person.passcode || '', business: business || {}, appUrl }),

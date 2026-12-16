@@ -1,10 +1,9 @@
-const { Resend } = require('resend');
+const { sendMail } = require('./mailer');
 const { createClient } = require('@supabase/supabase-js');
 const { sendSms } = require('./send-sms');
 const { updateCalendarEvent } = require('./gcal-client');
 const { getSmsTemplate, renderTemplate } = require('./sms-templates');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 
 function escHtml(str) {
@@ -116,8 +115,8 @@ exports.handler = async (event) => {
 
     // Email
     try {
-      await resend.emails.send({
-        from: process.env.FROM_EMAIL,
+      await sendMail({
+        business,
         to: existing.client_email,
         subject: `Your appointment with ${bizName} has been rescheduled`,
         html: buildRescheduleEmail({
